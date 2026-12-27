@@ -61,6 +61,7 @@ export default function Home() {
       });
 
   const addToCart = (product) => {
+    setError('');
     setMessage('');
 
     setCart(prev => {
@@ -114,40 +115,20 @@ export default function Home() {
     setMessage('');
 
     try {
-      const { data: order, error: orderError } = await supabase
-        .from('orders')
-        .insert({
-          table_number: Number(table),
-          status: 'new',
-          total: total
-        })
-        .select('id')
-        .single();
+      const { data, error } = await supabase.rpc('create_order', {
+        p_table_number: Number(table),
+        p_total: total,
+        p_items: cart.map(p => ({
+          product_id: p.id,
+          quantity: p.quantity
+        }))
+      });
 
-      if (orderError) throw orderError;
-
-      const items = cart.map(p => ({
-        order_id: order.id,
-        product_id: p.id,
-        product_name: p.name,
-        quantity: p.quantity,
-        price: p.price
-      }));
-
-      const { error: itemsError } = await supabase
-        .from('order_items')
-        .insert(items);
-
-      if (itemsError) {
-        throw new Error(
-          'Замовлення створене, але не вдалося зберегти його страви: ' +
-          itemsError.message
-        );
-      }
+      if (error) throw error;
 
       setCart([]);
       setMessage(
-        `Дякуємо! Замовлення №${order.id} успішно оформлено.`
+        `Дякуємо! Замовлення №${data} успішно оформлено.`
       );
     } catch (err) {
       setError('Не вдалося оформити замовлення: ' + err.message);
@@ -212,10 +193,7 @@ export default function Home() {
         ) : (
           filtered.map(product => (
             <article className="product" key={product.id}>
-              <img
-                src={product.image_url}
-                alt={product.name}
-              />
+              <img src={product.image_url} alt={product.name} />
               <div className="product-info">
                 <h3>{product.name}</h3>
                 <div className="price">{product.price} ₴</div>
@@ -305,3 +283,4 @@ export default function Home() {
     </main>
   );
 }
+
