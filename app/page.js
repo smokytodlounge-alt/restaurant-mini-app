@@ -127,21 +127,36 @@ export default function Home() {
       if (error) throw error;
 
       setCart([]);
+
       setMessage(
         `Дякуємо! Замовлення №${data} успішно оформлено.`
       );
 
-      const { error: telegramError } = await supabase.functions.invoke(
-        'smart-handler',
-        {
+      const { error: telegramError } =
+        await supabase.functions.invoke('smart-handler', {
           body: { order_id: data }
-        }
-      );
+        });
 
       if (telegramError) {
+        let details = telegramError.message || 'Невідома помилка';
+
+        try {
+          if (telegramError.context) {
+            details = await telegramError.context.text();
+          }
+        } catch (readError) {
+          console.error('Не вдалося прочитати помилку:', readError);
+        }
+
         console.error('Telegram error:', telegramError);
+        console.error('Telegram details:', details);
+
         setMessage(
-          `Замовлення №${data} оформлено. Не вдалося відправити повідомлення в Telegram.`
+          `Замовлення №${data} оформлено. Помилка Telegram: ${details}`
+        );
+      } else {
+        setMessage(
+          `Дякуємо! Замовлення №${data} успішно оформлено. Повідомлення надіслано в Telegram.`
         );
       }
 
@@ -279,7 +294,9 @@ export default function Home() {
         )}
 
         {message && (
-          <p style={{ color: '#7ee69a' }}>{message}</p>
+          <p style={{ color: '#7ee69a', overflowWrap: 'anywhere' }}>
+            {message}
+          </p>
         )}
 
         <button
