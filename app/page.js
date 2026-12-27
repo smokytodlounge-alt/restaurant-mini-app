@@ -130,6 +130,22 @@ export default function Home() {
       setMessage(
         `Дякуємо! Замовлення №${data} успішно оформлено.`
       );
+
+      // Відправляємо повідомлення в Telegram
+      const { error: telegramError } = await supabase.functions.invoke(
+        'telegram-notify',
+        {
+          body: { order_id: data }
+        }
+      );
+
+      if (telegramError) {
+        console.error('Telegram notification error:', telegramError);
+        setMessage(
+          `Замовлення №${data} оформлено, але повідомлення в Telegram не відправлено.`
+        );
+      }
+
     } catch (err) {
       setError('Не вдалося оформити замовлення: ' + err.message);
     } finally {
@@ -283,4 +299,3 @@ export default function Home() {
     </main>
   );
 }
-
