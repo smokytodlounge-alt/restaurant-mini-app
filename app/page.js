@@ -19,7 +19,9 @@ export default function Home() {
   const [cart, setCart] = useState([]);
   const [table, setTable] = useState('1');
   const [loading, setLoading] = useState(true);
+  const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
+  const [message, setMessage] = useState('');
 
   useEffect(() => {
     async function loadProducts() {
@@ -59,6 +61,8 @@ export default function Home() {
       });
 
   const addToCart = (product) => {
+    setMessage('');
+
     setCart(prev => {
       const found = prev.find(p => p.id === product.id);
 
@@ -99,6 +103,58 @@ export default function Home() {
     (sum, p) => sum + p.quantity,
     0
   );
+
+  async function submitOrder() {
+    if (cart.length === 0 || !table || Number(table) < 1) {
+      return;
+    }
+
+    setSubmitting(true);
+    setError('');
+    setMessage('');
+
+    try {
+      const { data: order, error: orderError } = await supabase
+        .from('orders')
+        .insert({
+          table_number: Number(table),
+          status: 'new',
+          total: total
+        })
+        .select('id')
+        .single();
+
+      if (orderError) throw orderError;
+
+      const items = cart.map(p => ({
+        order_id: order.id,
+        product_id: p.id,
+        product_name: p.name,
+        quantity: p.quantity,
+        price: p.price
+      }));
+
+      const { error: itemsError } = await supabase
+        .from('order_items')
+        .insert(items);
+
+      if (itemsError) {
+        throw new Error(
+          'Замовлення створене, але не вдалося зберегти його страви: ' +
+          itemsError.message
+        );
+      }
+
+      setCart([]);
+      setMessage(
+        `Дякуємо! Замовлення №${order.id} успішно оформлено.`
+      );
+    } catch (err) {
+      setError('Не вдалося оформити замовлення: ' + err.message);
+    } finally {
+      setSubmitting(false);
+    }
+  }
 
   return (
     <main className="container">
@@ -149,7 +205,7 @@ export default function Home() {
       <section className="menu-grid">
         {loading ? (
           <p>Завантажуємо меню...</p>
-        ) : error ? (
+        ) : error && products.length === 0 ? (
           <p>{error}</p>
         ) : filtered.length === 0 ? (
           <p>У цій категорії поки немає страв.</p>
@@ -225,14 +281,25 @@ export default function Home() {
 
         <h3>Разом: {total} ₴</h3>
 
+        {error && (
+          <p style={{ color: '#ff7777' }}>{error}</p>
+        )}
+
+        {message && (
+          <p style={{ color: '#7ee69a' }}>{message}</p>
+        )}
+
         <button
           className="add-button"
-          disabled={cart.length === 0 || !table || Number(table) < 1}
-          onClick={() => alert(
-            'Кошик працює! Наступним етапом підключимо оформлення замовлення.'
-          )}
+          disabled={
+            cart.length === 0 ||
+            !table ||
+            Number(table) < 1 ||
+            submitting
+          }
+          onClick={submitOrder}
         >
-          Оформити замовлення
+          {submitting ? 'Оформлюємо...' : 'Оформити замовлення'}
         </button>
       </section>
     </main>
