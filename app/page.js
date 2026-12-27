@@ -5,17 +5,17 @@ import { useEffect, useState } from 'react';
 import { supabase } from '../lib/supabase';
 
 const categories = [
-  'Все',
-  'Бургеры',
-  'Пицца',
+  'Усі',
+  'Бургери',
+  'Піца',
   'Закуски',
-  'Напитки',
-  'Десерты'
+  'Напої',
+  'Десерти'
 ];
 
 export default function Home() {
   const [products, setProducts] = useState([]);
-  const [category, setCategory] = useState('Все');
+  const [category, setCategory] = useState('Усі');
   const [cart, setCart] = useState([]);
   const [table, setTable] = useState('1');
   const [loading, setLoading] = useState(true);
@@ -30,7 +30,7 @@ export default function Home() {
         .order('id');
 
       if (error) {
-        setError('Не удалось загрузить меню: ' + error.message);
+        setError('Не вдалося завантажити меню: ' + error.message);
       } else {
         setProducts(data.map(p => ({
           ...p,
@@ -44,18 +44,18 @@ export default function Home() {
     loadProducts();
   }, []);
 
-  const filtered = category === 'Все'
+  const filtered = category === 'Усі'
     ? products
     : products.filter(p => {
         const categoryNames = {
-          'Бургеры': 1,
-          'Пицца': 2,
+          'Бургери': 1,
+          'Піца': 2,
           'Закуски': 3,
-          'Напитки': 4,
-          'Десерты': 5
+          'Напої': 4,
+          'Десерти': 5
         };
 
-        return p.category_id === categoryNames[category];
+        return Number(p.category_id) === categoryNames[category];
       });
 
   const addToCart = (product) => {
@@ -104,15 +104,15 @@ export default function Home() {
     <main className="container">
       <header className="header">
         <div>
-          <div className="logo">🍽️ RESTAURANT</div>
-          <div className="subtitle">Добро пожаловать!</div>
+          <div className="logo">🍽️ SMOKYTOD LOUNGE</div>
+          <div className="subtitle">Ласкаво просимо!</div>
         </div>
         <div>🛒 {cartCount}</div>
       </header>
 
       <section style={{ marginTop: 25 }}>
         <h2>Наше меню</h2>
-        <p className="subtitle">Выбирайте любимые блюда</p>
+        <p className="subtitle">Обирайте улюблені страви</p>
 
         <label htmlFor="table">Номер столика:</label>
         <input
@@ -148,11 +148,11 @@ export default function Home() {
 
       <section className="menu-grid">
         {loading ? (
-          <p>Загружаем меню...</p>
+          <p>Завантажуємо меню...</p>
         ) : error ? (
           <p>{error}</p>
         ) : filtered.length === 0 ? (
-          <p>В этой категории пока нет блюд.</p>
+          <p>У цій категорії поки немає страв.</p>
         ) : (
           filtered.map(product => (
             <article className="product" key={product.id}>
@@ -167,7 +167,7 @@ export default function Home() {
                   className="add-button"
                   onClick={() => addToCart(product)}
                 >
-                  + Добавить
+                  + Додати
                 </button>
               </div>
             </article>
@@ -181,10 +181,10 @@ export default function Home() {
         background: '#202020',
         borderRadius: 15
       }}>
-        <h2>🛒 Ваш заказ</h2>
+        <h2>🛒 Ваше замовлення</h2>
 
         {cart.length === 0 ? (
-          <p className="subtitle">Корзина пока пустая</p>
+          <p className="subtitle">Кошик поки порожній</p>
         ) : (
           cart.map(p => (
             <div
@@ -223,16 +223,16 @@ export default function Home() {
           ))
         )}
 
-        <h3>Итого: {total} ₴</h3>
+        <h3>Разом: {total} ₴</h3>
 
         <button
           className="add-button"
           disabled={cart.length === 0 || !table || Number(table) < 1}
           onClick={() => alert(
-            'Корзина работает! Следующим этапом подключим настоящее оформление заказа.'
+            'Кошик працює! Наступним етапом підключимо оформлення замовлення.'
           )}
         >
-          Оформить заказ
+          Оформити замовлення
         </button>
       </section>
     </main>
