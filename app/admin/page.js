@@ -43,6 +43,16 @@ export default function AdminPage() {
     checkAdmin();
   }, []);
 
+  useEffect(() => {
+    if (!isAdmin) return;
+
+    const timer = setInterval(() => {
+      loadOrders();
+    }, 10000);
+
+    return () => clearInterval(timer);
+  }, [isAdmin]);
+
   async function checkAdmin() {
     const { data: sessionData } = await supabase.auth.getSession();
 
@@ -344,7 +354,10 @@ export default function AdminPage() {
         {activeTab === 'orders' && (
           <section style={panelStyle}>
             <div style={sectionHeaderStyle}>
-              <h2>Замовлення</h2>
+              <div>
+                <h2>Замовлення</h2>
+                <small>Автоматичне оновлення кожні 10 секунд</small>
+              </div>
               <button onClick={loadOrders} style={secondaryButton}>
                 Оновити
               </button>
@@ -704,4 +717,3 @@ const productActionsStyle = {
   flexDirection: 'column',
   gap: 8,
 };
-
