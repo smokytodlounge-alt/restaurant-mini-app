@@ -133,26 +133,15 @@ export default function Home() {
       );
 
       const { error: telegramError } =
-        await supabase.functions.invoke('smart-handler', {
+        await supabase.functions.invoke('smart-handler-', {
           body: { order_id: data }
         });
 
       if (telegramError) {
-        let details = telegramError.message || 'Невідома помилка';
-
-        try {
-          if (telegramError.context) {
-            details = await telegramError.context.text();
-          }
-        } catch (readError) {
-          console.error('Не вдалося прочитати помилку:', readError);
-        }
-
         console.error('Telegram error:', telegramError);
-        console.error('Telegram details:', details);
 
         setMessage(
-          `Замовлення №${data} оформлено. Помилка Telegram: ${details}`
+          `Замовлення №${data} оформлено, але повідомлення в Telegram не відправлено.`
         );
       } else {
         setMessage(
