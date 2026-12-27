@@ -21,15 +21,23 @@ const categories = [
   { id: 5, name: 'Десерти' },
 ];
 
+const statusLabels = {
+  new: 'Нове замовлення',
+  preparing: 'Готується',
+  completed: 'Виконано',
+};
+
 export default function AdminPage() {
   const [loading, setLoading] = useState(true);
   const [isAdmin, setIsAdmin] = useState(false);
   const [products, setProducts] = useState([]);
+  const [orders, setOrders] = useState([]);
   const [product, setProduct] = useState(emptyProduct);
   const [editingId, setEditingId] = useState(null);
   const [photo, setPhoto] = useState(null);
   const [message, setMessage] = useState('');
   const [saving, setSaving] = useState(false);
+  const [activeTab, setActiveTab] = useState('orders');
 
   useEffect(() => {
     checkAdmin();
@@ -47,7 +55,7 @@ export default function AdminPage() {
 
     if (!error && data === true) {
       setIsAdmin(true);
-      await loadProducts();
+      await Promise.all([loadProducts(), loadOrders()]);
     } else {
       await supabase.auth.signOut();
     }
@@ -83,7 +91,7 @@ export default function AdminPage() {
     }
 
     setIsAdmin(true);
-    await loadProducts();
+    await Promise.all([loadProducts(), loadOrders()]);
     setSaving(false);
   }
 
@@ -91,6 +99,7 @@ export default function AdminPage() {
     await supabase.auth.signOut();
     setIsAdmin(false);
     setProducts([]);
+    setOrders([]);
   }
 
   async function loadProducts() {
@@ -105,6 +114,47 @@ export default function AdminPage() {
     }
 
     setProducts(data || []);
+  }
+
+  async function loadOrders() {
+    const { data, error } = await supabase
+      .from('orders')
+      .select(`
+        id,
+        table_number,
+        status,
+        total,
+        created_at,
+        order_items (
+          id,
+          product_name,
+          quantity,
+          price
+        )
+      `)
+      .order('created_at', { ascending: false });
+
+    if (error) {
+      setMessage('Не вдалося завантажити замовлення: ' + error.message);
+      return;
+    }
+
+    setOrders(data || []);
+  }
+
+  async function changeOrderStatus(orderId, status) {
+    const { error } = await supabase
+      .from('orders')
+      .update({ status })
+      .eq('id', orderId);
+
+    if (error) {
+      setMessage('Помилка зміни статусу: ' + error.message);
+      return;
+    }
+
+    setMessage('Статус замовлення оновлено!');
+    await loadOrders();
   }
 
   function updateField(field, value) {
@@ -123,6 +173,7 @@ export default function AdminPage() {
     });
     setPhoto(null);
     setMessage('');
+    setActiveTab('products');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
@@ -265,128 +316,239 @@ export default function AdminPage() {
           </button>
         </header>
 
-        <form onSubmit={saveProduct} style={panelStyle}>
-          <h2>{editingId ? 'Редагувати страву' : 'Додати страву'}</h2>
-
-          <label>Назва страви</label>
-          <input
-            value={product.name}
-            onChange={(e) => updateField('name', e.target.value)}
-            placeholder="Наприклад, Бургер фірмовий"
-            required
-            style={inputStyle}
-          />
-
-          <label>Опис</label>
-          <textarea
-            value={product.description}
-            onChange={(e) => updateField('description', e.target.value)}
-            placeholder="Опис страви"
-            style={{ ...inputStyle, minHeight: 80 }}
-          />
-
-          <label>Ціна (₴)</label>
-          <input
-            type="number"
-            min="0"
-            step="0.01"
-            value={product.price}
-            onChange={(e) => updateField('price', e.target.value)}
-            required
-            style={inputStyle}
-          />
-
-          <label>Категорія</label>
-          <select
-            value={product.category_id}
-            onChange={(e) => updateField('category_id', e.target.value)}
-            required
-            style={inputStyle}
+        <nav style={tabsStyle}>
+          <button
+            onClick={() => {
+              setActiveTab('orders');
+              loadOrders();
+            }}
+            style={activeTab === 'orders' ? activeTabStyle : tabStyle}
           >
-            <option value="">Оберіть категорію</option>
-            {categories.map((category) => (
-              <option key={category.id} value={category.id}>
-                {category.name}
-              </option>
-            ))}
-          </select>
-
-          <label>Фотографія страви</label>
-          <input
-            type="file"
-            accept="image/*"
-            onChange={(e) => setPhoto(e.target.files?.[0] || null)}
-            style={inputStyle}
-          />
-
-          {photo && <p>Обрано фото: {photo.name}</p>}
-
-          {!photo && product.image_url && (
-            <img
-              src={product.image_url}
-              alt="Фото страви"
-              style={previewStyle}
-            />
-          )}
-
-          <label style={{ display: 'flex', gap: 10, marginTop: 18 }}>
-            <input
-              type="checkbox"
-              checked={product.is_available}
-              onChange={(e) => updateField('is_available', e.target.checked)}
-            />
-            Показувати страву в меню
-          </label>
-
-          <button disabled={saving} style={buttonStyle}>
-            {saving ? 'Збереження...' : editingId ? 'Зберегти зміни' : 'Додати страву'}
+            Замовлення ({orders.length})
           </button>
 
-          {editingId && (
-            <button type="button" onClick={resetForm} style={secondaryButton}>
-              Скасувати редагування
-            </button>
-          )}
+          <button
+            onClick={() => setActiveTab('products')}
+            style={activeTab === 'products' ? activeTabStyle : tabStyle}
+          >
+            Меню ({products.length})
+          </button>
+        </nav>
 
-          {message && <p>{message}</p>}
-        </form>
+        {message && (
+          <div style={messageStyle}>
+            {message}
+          </div>
+        )}
 
-        <section style={panelStyle}>
-          <h2>Меню ({products.length})</h2>
+        {activeTab === 'orders' && (
+          <section style={panelStyle}>
+            <div style={sectionHeaderStyle}>
+              <h2>Замовлення</h2>
+              <button onClick={loadOrders} style={secondaryButton}>
+                Оновити
+              </button>
+            </div>
 
-          {products.map((item) => (
-            <div key={item.id} style={productStyle}>
-              {item.image_url && (
+            {orders.length === 0 ? (
+              <p>Поки що замовлень немає.</p>
+            ) : (
+              orders.map((order) => (
+                <div key={order.id} style={orderStyle}>
+                  <div style={sectionHeaderStyle}>
+                    <div>
+                      <h3>Замовлення №{order.id}</h3>
+                      <p>Столик: {order.table_number || 'Не вказано'}</p>
+                      <small>
+                        {new Date(order.created_at).toLocaleString('uk-UA')}
+                      </small>
+                    </div>
+
+                    <strong style={priceStyle}>
+                      {Number(order.total).toFixed(2)} ₴
+                    </strong>
+                  </div>
+
+                  <div style={{ marginTop: 14 }}>
+                    <strong>Страви:</strong>
+
+                    {(order.order_items || []).map((item) => (
+                      <div key={item.id} style={orderItemStyle}>
+                        <span>
+                          {item.product_name} × {item.quantity}
+                        </span>
+                        <span>
+                          {(Number(item.price) * item.quantity).toFixed(2)} ₴
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+
+                  <label style={{ display: 'block', marginTop: 16 }}>
+                    Статус замовлення
+                  </label>
+
+                  <select
+                    value={order.status}
+                    onChange={(e) =>
+                      changeOrderStatus(order.id, e.target.value)
+                    }
+                    style={inputStyle}
+                  >
+                    <option value="new">Нове замовлення</option>
+                    <option value="preparing">Готується</option>
+                    <option value="completed">Виконано</option>
+                  </select>
+
+                  <span style={statusStyle}>
+                    {statusLabels[order.status] || order.status}
+                  </span>
+                </div>
+              ))
+            )}
+          </section>
+        )}
+
+        {activeTab === 'products' && (
+          <>
+            <form onSubmit={saveProduct} style={panelStyle}>
+              <h2>{editingId ? 'Редагувати страву' : 'Додати страву'}</h2>
+
+              <label>Назва страви</label>
+              <input
+                value={product.name}
+                onChange={(e) => updateField('name', e.target.value)}
+                placeholder="Наприклад, Бургер фірмовий"
+                required
+                style={inputStyle}
+              />
+
+              <label>Опис</label>
+              <textarea
+                value={product.description}
+                onChange={(e) => updateField('description', e.target.value)}
+                placeholder="Опис страви"
+                style={{ ...inputStyle, minHeight: 80 }}
+              />
+
+              <label>Ціна (₴)</label>
+              <input
+                type="number"
+                min="0"
+                step="0.01"
+                value={product.price}
+                onChange={(e) => updateField('price', e.target.value)}
+                required
+                style={inputStyle}
+              />
+
+              <label>Категорія</label>
+              <select
+                value={product.category_id}
+                onChange={(e) => updateField('category_id', e.target.value)}
+                required
+                style={inputStyle}
+              >
+                <option value="">Оберіть категорію</option>
+                {categories.map((category) => (
+                  <option key={category.id} value={category.id}>
+                    {category.name}
+                  </option>
+                ))}
+              </select>
+
+              <label>Фотографія страви</label>
+              <input
+                type="file"
+                accept="image/*"
+                onChange={(e) => setPhoto(e.target.files?.[0] || null)}
+                style={inputStyle}
+              />
+
+              {photo && <p>Обрано фото: {photo.name}</p>}
+
+              {!photo && product.image_url && (
                 <img
-                  src={item.image_url}
-                  alt={item.name}
-                  style={productImageStyle}
+                  src={product.image_url}
+                  alt="Фото страви"
+                  style={previewStyle}
                 />
               )}
 
-              <div style={{ flex: 1 }}>
-                <strong>{item.name}</strong>
-                <p>{item.price} ₴</p>
-                <small>
-                  {categories.find((c) => c.id === Number(item.category_id))?.name || 'Категорія'} ·{' '}
-                  {item.is_available ? 'У меню' : 'Приховано'}
-                </small>
-              </div>
+              <label style={{ display: 'flex', gap: 10, marginTop: 18 }}>
+                <input
+                  type="checkbox"
+                  checked={product.is_available}
+                  onChange={(e) =>
+                    updateField('is_available', e.target.checked)
+                  }
+                />
+                Показувати страву в меню
+              </label>
 
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                <button onClick={() => startEdit(item)} style={secondaryButton}>
-                  Змінити
-                </button>
+              <button disabled={saving} style={buttonStyle}>
+                {saving
+                  ? 'Збереження...'
+                  : editingId
+                    ? 'Зберегти зміни'
+                    : 'Додати страву'}
+              </button>
+
+              {editingId && (
                 <button
-                  onClick={() => toggleAvailability(item)}
+                  type="button"
+                  onClick={resetForm}
                   style={secondaryButton}
                 >
-                  {item.is_available ? 'Приховати' : 'Показати'}
+                  Скасувати редагування
                 </button>
-              </div>
-            </div>
-          ))}
-        </section>
+              )}
+            </form>
+
+            <section style={panelStyle}>
+              <h2>Меню ({products.length})</h2>
+
+              {products.map((item) => (
+                <div key={item.id} style={productStyle}>
+                  {item.image_url && (
+                    <img
+                      src={item.image_url}
+                      alt={item.name}
+                      style={productImageStyle}
+                    />
+                  )}
+
+                  <div style={{ flex: 1 }}>
+                    <strong>{item.name}</strong>
+                    <p>{item.price} ₴</p>
+                    <small>
+                      {categories.find(
+                        (c) => c.id === Number(item.category_id)
+                      )?.name || 'Категорія'} ·{' '}
+                      {item.is_available ? 'У меню' : 'Приховано'}
+                    </small>
+                  </div>
+
+                  <div style={productActionsStyle}>
+                    <button
+                      onClick={() => startEdit(item)}
+                      style={secondaryButton}
+                    >
+                      Змінити
+                    </button>
+
+                    <button
+                      onClick={() => toggleAvailability(item)}
+                      style={secondaryButton}
+                    >
+                      {item.is_available ? 'Приховати' : 'Показати'}
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </section>
+          </>
+        )}
       </div>
     </main>
   );
@@ -473,3 +635,73 @@ const productImageStyle = {
   objectFit: 'cover',
   borderRadius: 8,
 };
+
+const tabsStyle = {
+  display: 'flex',
+  gap: 10,
+  marginBottom: 20,
+  flexWrap: 'wrap',
+};
+
+const tabStyle = {
+  ...secondaryButton,
+  flex: 1,
+  padding: 14,
+};
+
+const activeTabStyle = {
+  ...tabStyle,
+  background: '#d69b42',
+  color: '#111',
+  borderColor: '#d69b42',
+  fontWeight: 'bold',
+};
+
+const messageStyle = {
+  background: '#292929',
+  padding: 14,
+  borderRadius: 8,
+  marginBottom: 20,
+};
+
+const orderStyle = {
+  border: '1px solid #444',
+  borderRadius: 10,
+  padding: 18,
+  marginTop: 16,
+};
+
+const orderItemStyle = {
+  display: 'flex',
+  justifyContent: 'space-between',
+  gap: 12,
+  padding: '8px 0',
+  borderBottom: '1px solid #333',
+};
+
+const sectionHeaderStyle = {
+  display: 'flex',
+  justifyContent: 'space-between',
+  alignItems: 'center',
+  gap: 12,
+  flexWrap: 'wrap',
+};
+
+const priceStyle = {
+  color: '#d69b42',
+  fontSize: 20,
+};
+
+const statusStyle = {
+  display: 'inline-block',
+  color: '#d69b42',
+  fontWeight: 'bold',
+  marginTop: 4,
+};
+
+const productActionsStyle = {
+  display: 'flex',
+  flexDirection: 'column',
+  gap: 8,
+};
+
