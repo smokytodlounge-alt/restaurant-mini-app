@@ -1,28 +1,75 @@
+
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { supabase } from '../../lib/supabase';
 
-export default function AdminPage() {
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
-  const [message, setMessage] = useState('');
-  const [loading, setLoading] = useState(false);
-  const [isAdmin, setIsAdmin] = useState(false);
+const emptyProduct = {
+  name: '',
+  description: '',
+  price: '',
+  category_id: '',
+  image_url: '',
+  is_available: true,
+};
 
-  async function handleLogin(e) {
+const categories = [
+  { id: 1, name: 'Бургери' },
+  { id: 2, name: 'Піца' },
+  { id: 3, name: 'Закуски' },
+  { id: 4, name: 'Напої' },
+  { id: 5, name: 'Десерти' },
+];
+
+export default function AdminPage() {
+  const [loading, setLoading] = useState(true);
+  const [isAdmin, setIsAdmin] = useState(false);
+  const [products, setProducts] = useState([]);
+  const [product, setProduct] = useState(emptyProduct);
+  const [editingId, setEditingId] = useState(null);
+  const [photo, setPhoto] = useState(null);
+  const [message, setMessage] = useState('');
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    checkAdmin();
+  }, []);
+
+  async function checkAdmin() {
+    const { data: sessionData } = await supabase.auth.getSession();
+
+    if (!sessionData.session) {
+      setLoading(false);
+      return;
+    }
+
+    const { data, error } = await supabase.rpc('is_admin');
+
+    if (!error && data === true) {
+      setIsAdmin(true);
+      await loadProducts();
+    } else {
+      await supabase.auth.signOut();
+    }
+
+    setLoading(false);
+  }
+
+  async function login(e) {
     e.preventDefault();
-    setLoading(true);
+    setSaving(true);
     setMessage('');
 
+    const form = new FormData(e.currentTarget);
+
     const { error } = await supabase.auth.signInWithPassword({
-      email,
-      password,
+      email: form.get('email'),
+      password: form.get('password'),
     });
 
     if (error) {
-      setMessage('Помилка входу. Перевір email і пароль.');
-      setLoading(false);
+      setMessage('Помилка входу. Перевірте email і пароль.');
+      setSaving(false);
       return;
     }
 
@@ -31,115 +78,398 @@ export default function AdminPage() {
     if (adminError || data !== true) {
       await supabase.auth.signOut();
       setMessage('У вас немає прав адміністратора.');
-      setLoading(false);
+      setSaving(false);
       return;
     }
 
     setIsAdmin(true);
-    setLoading(false);
+    await loadProducts();
+    setSaving(false);
   }
 
-  async function handleLogout() {
+  async function logout() {
     await supabase.auth.signOut();
     setIsAdmin(false);
-    setEmail('');
-    setPassword('');
+    setProducts([]);
+  }
+
+  async function loadProducts() {
+    const { data, error } = await supabase
+      .from('products')
+      .select('*')
+      .order('id', { ascending: true });
+
+    if (error) {
+      setMessage('Не вдалося завантажити страви: ' + error.message);
+      return;
+    }
+
+    setProducts(data || []);
+  }
+
+  function updateField(field, value) {
+    setProduct((prev) => ({ ...prev, [field]: value }));
+  }
+
+  function startEdit(item) {
+    setEditingId(item.id);
+    setProduct({
+      name: item.name || '',
+      description: item.description || '',
+      price: String(item.price ?? ''),
+      category_id: String(item.category_id ?? ''),
+      image_url: item.image_url || '',
+      is_available: item.is_available,
+    });
+    setPhoto(null);
     setMessage('');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  function resetForm() {
+    setProduct(emptyProduct);
+    setEditingId(null);
+    setPhoto(null);
+  }
+
+  async function saveProduct(e) {
+    e.preventDefault();
+    setSaving(true);
+    setMessage('');
+
+    try {
+      let imageUrl = product.image_url;
+
+      if (photo) {
+        const extension = photo.name.split('.').pop();
+        const fileName = `${Date.now()}-${Math.random().toString(36).slice(2)}.${extension}`;
+
+        const { error: uploadError } = await supabase.storage
+          .from('menu-images')
+          .upload(fileName, photo);
+
+        if (uploadError) throw uploadError;
+
+        const { data } = supabase.storage
+          .from('menu-images')
+          .getPublicUrl(fileName);
+
+        imageUrl = data.publicUrl;
+      }
+
+      const payload = {
+        name: product.name.trim(),
+        description: product.description.trim(),
+        price: Number(product.price),
+        category_id: Number(product.category_id),
+        image_url: imageUrl,
+        is_available: product.is_available,
+      };
+
+      if (
+        !payload.name ||
+        !payload.category_id ||
+        !Number.isFinite(payload.price) ||
+        payload.price < 0
+      ) {
+        throw new Error('Перевірте назву, категорію та ціну.');
+      }
+
+      let result;
+
+      if (editingId) {
+        result = await supabase
+          .from('products')
+          .update(payload)
+          .eq('id', editingId);
+      } else {
+        result = await supabase
+          .from('products')
+          .insert(payload);
+      }
+
+      if (result.error) throw result.error;
+
+      setMessage(editingId ? 'Страву оновлено!' : 'Страву додано!');
+      resetForm();
+      await loadProducts();
+    } catch (error) {
+      setMessage('Помилка: ' + error.message);
+    }
+
+    setSaving(false);
+  }
+
+  async function toggleAvailability(item) {
+    const { error } = await supabase
+      .from('products')
+      .update({ is_available: !item.is_available })
+      .eq('id', item.id);
+
+    if (error) {
+      setMessage('Помилка: ' + error.message);
+      return;
+    }
+
+    await loadProducts();
+    setMessage('Статус страви змінено.');
+  }
+
+  if (loading) {
+    return <main style={pageStyle}>Завантаження...</main>;
+  }
+
+  if (!isAdmin) {
+    return (
+      <main style={pageStyle}>
+        <form onSubmit={login} style={panelStyle}>
+          <h1>SMOKYTOD LOUNGE</h1>
+          <h2>Вхід адміністратора</h2>
+
+          <input
+            name="email"
+            type="email"
+            placeholder="Email"
+            required
+            style={inputStyle}
+          />
+
+          <input
+            name="password"
+            type="password"
+            placeholder="Пароль"
+            required
+            style={inputStyle}
+          />
+
+          {message && <p>{message}</p>}
+
+          <button disabled={saving} style={buttonStyle}>
+            {saving ? 'Зачекайте...' : 'Увійти'}
+          </button>
+        </form>
+      </main>
+    );
   }
 
   return (
-    <main style={{
-      minHeight: '100vh',
-      background: '#111',
-      color: '#fff',
-      display: 'flex',
-      justifyContent: 'center',
-      alignItems: 'center',
-      padding: '20px',
-      fontFamily: 'Arial, sans-serif'
-    }}>
-      <div style={{
-        width: '100%',
-        maxWidth: '400px',
-        background: '#1d1d1d',
-        padding: '30px',
-        borderRadius: '14px'
-      }}>
-        <h1 style={{ textAlign: 'center' }}>
-          SMOKYTOD LOUNGE
-        </h1>
+    <main style={pageStyle}>
+      <div style={{ maxWidth: 900, margin: '0 auto' }}>
+        <header style={headerStyle}>
+          <div>
+            <h1>SMOKYTOD LOUNGE</h1>
+            <p>Панель адміністратора</p>
+          </div>
+          <button onClick={logout} style={secondaryButton}>
+            Вийти
+          </button>
+        </header>
 
-        {isAdmin ? (
-          <>
-            <h2>Панель адміністратора</h2>
-            <p>Ви успішно увійшли!</p>
-            <button onClick={handleLogout} style={buttonStyle}>
-              Вийти
-            </button>
-          </>
-        ) : (
-          <form onSubmit={handleLogin}>
-            <h2 style={{ textAlign: 'center' }}>
-              Вхід адміністратора
-            </h2>
+        <form onSubmit={saveProduct} style={panelStyle}>
+          <h2>{editingId ? 'Редагувати страву' : 'Додати страву'}</h2>
 
-            <input
-              type="email"
-              placeholder="Email"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              required
-              style={inputStyle}
+          <label>Назва страви</label>
+          <input
+            value={product.name}
+            onChange={(e) => updateField('name', e.target.value)}
+            placeholder="Наприклад, Бургер фірмовий"
+            required
+            style={inputStyle}
+          />
+
+          <label>Опис</label>
+          <textarea
+            value={product.description}
+            onChange={(e) => updateField('description', e.target.value)}
+            placeholder="Опис страви"
+            style={{ ...inputStyle, minHeight: 80 }}
+          />
+
+          <label>Ціна (₴)</label>
+          <input
+            type="number"
+            min="0"
+            step="0.01"
+            value={product.price}
+            onChange={(e) => updateField('price', e.target.value)}
+            required
+            style={inputStyle}
+          />
+
+          <label>Категорія</label>
+          <select
+            value={product.category_id}
+            onChange={(e) => updateField('category_id', e.target.value)}
+            required
+            style={inputStyle}
+          >
+            <option value="">Оберіть категорію</option>
+            {categories.map((category) => (
+              <option key={category.id} value={category.id}>
+                {category.name}
+              </option>
+            ))}
+          </select>
+
+          <label>Фотографія страви</label>
+          <input
+            type="file"
+            accept="image/*"
+            onChange={(e) => setPhoto(e.target.files?.[0] || null)}
+            style={inputStyle}
+          />
+
+          {photo && <p>Обрано фото: {photo.name}</p>}
+
+          {!photo && product.image_url && (
+            <img
+              src={product.image_url}
+              alt="Фото страви"
+              style={previewStyle}
             />
+          )}
 
+          <label style={{ display: 'flex', gap: 10, marginTop: 18 }}>
             <input
-              type="password"
-              placeholder="Пароль"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              required
-              style={inputStyle}
+              type="checkbox"
+              checked={product.is_available}
+              onChange={(e) => updateField('is_available', e.target.checked)}
             />
+            Показувати страву в меню
+          </label>
 
-            {message && (
-              <p style={{ color: '#ff7777' }}>{message}</p>
-            )}
+          <button disabled={saving} style={buttonStyle}>
+            {saving ? 'Збереження...' : editingId ? 'Зберегти зміни' : 'Додати страву'}
+          </button>
 
-            <button
-              type="submit"
-              disabled={loading}
-              style={buttonStyle}
-            >
-              {loading ? 'Зачекайте...' : 'Увійти'}
+          {editingId && (
+            <button type="button" onClick={resetForm} style={secondaryButton}>
+              Скасувати редагування
             </button>
-          </form>
-        )}
+          )}
+
+          {message && <p>{message}</p>}
+        </form>
+
+        <section style={panelStyle}>
+          <h2>Меню ({products.length})</h2>
+
+          {products.map((item) => (
+            <div key={item.id} style={productStyle}>
+              {item.image_url && (
+                <img
+                  src={item.image_url}
+                  alt={item.name}
+                  style={productImageStyle}
+                />
+              )}
+
+              <div style={{ flex: 1 }}>
+                <strong>{item.name}</strong>
+                <p>{item.price} ₴</p>
+                <small>
+                  {categories.find((c) => c.id === Number(item.category_id))?.name || 'Категорія'} ·{' '}
+                  {item.is_available ? 'У меню' : 'Приховано'}
+                </small>
+              </div>
+
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                <button onClick={() => startEdit(item)} style={secondaryButton}>
+                  Змінити
+                </button>
+                <button
+                  onClick={() => toggleAvailability(item)}
+                  style={secondaryButton}
+                >
+                  {item.is_available ? 'Приховати' : 'Показати'}
+                </button>
+              </div>
+            </div>
+          ))}
+        </section>
       </div>
     </main>
   );
 }
 
+const pageStyle = {
+  minHeight: '100vh',
+  background: '#111',
+  color: '#fff',
+  padding: 20,
+  fontFamily: 'Arial, sans-serif',
+};
+
+const panelStyle = {
+  background: '#1d1d1d',
+  padding: 24,
+  borderRadius: 14,
+  marginBottom: 24,
+};
+
+const headerStyle = {
+  display: 'flex',
+  justifyContent: 'space-between',
+  alignItems: 'center',
+  gap: 12,
+  marginBottom: 24,
+};
+
 const inputStyle = {
+  display: 'block',
   width: '100%',
-  padding: '14px',
-  marginTop: '14px',
   boxSizing: 'border-box',
-  borderRadius: '8px',
+  padding: 13,
+  margin: '8px 0 18px',
+  borderRadius: 8,
   border: '1px solid #444',
   background: '#292929',
   color: '#fff',
-  fontSize: '16px'
+  fontSize: 16,
 };
 
 const buttonStyle = {
   width: '100%',
-  padding: '14px',
-  marginTop: '20px',
-  border: 'none',
-  borderRadius: '8px',
+  padding: 14,
+  marginTop: 18,
+  border: 0,
+  borderRadius: 8,
   background: '#d69b42',
   color: '#111',
   fontWeight: 'bold',
-  fontSize: '16px',
-  cursor: 'pointer'
+  cursor: 'pointer',
+};
+
+const secondaryButton = {
+  padding: '10px 14px',
+  border: '1px solid #777',
+  borderRadius: 8,
+  background: '#333',
+  color: '#fff',
+  cursor: 'pointer',
+};
+
+const previewStyle = {
+  display: 'block',
+  maxWidth: 200,
+  maxHeight: 160,
+  objectFit: 'cover',
+  borderRadius: 8,
+  marginTop: 10,
+};
+
+const productStyle = {
+  display: 'flex',
+  alignItems: 'center',
+  gap: 14,
+  padding: '14px 0',
+  borderBottom: '1px solid #444',
+  flexWrap: 'wrap',
+};
+
+const productImageStyle = {
+  width: 80,
+  height: 80,
+  objectFit: 'cover',
+  borderRadius: 8,
 };
