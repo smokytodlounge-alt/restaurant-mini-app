@@ -1,67 +1,67 @@
 
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { supabase } from '../lib/supabase';
 
-const products = [
-  {
-    id: 1,
-    name: 'Бургер фирменный',
-    category: 'Основные блюда',
-    price: 280,
-    image: 'https://images.unsplash.com/photo-1568901346375-23c9450c58cd?w=600'
-  },
-  {
-    id: 2,
-    name: 'Пицца Маргарита',
-    category: 'Основные блюда',
-    price: 320,
-    image: 'https://images.unsplash.com/photo-1574071318508-1cdbab80d002?w=600'
-  },
-  {
-    id: 3,
-    name: 'Картофель фри',
-    category: 'Закуски',
-    price: 120,
-    image: 'https://images.unsplash.com/photo-1573080496219-bb080dd4f877?w=600'
-  },
-  {
-    id: 4,
-    name: 'Салат Цезарь',
-    category: 'Закуски',
-    price: 210,
-    image: 'https://images.unsplash.com/photo-1546793665-c74683f339c1?w=600'
-  },
-  {
-    id: 5,
-    name: 'Кола',
-    category: 'Напитки',
-    price: 65,
-    image: 'https://images.unsplash.com/photo-1554866585-cd94860890b7?w=600'
-  },
-  {
-    id: 6,
-    name: 'Кофе',
-    category: 'Напитки',
-    price: 75,
-    image: 'https://images.unsplash.com/photo-1509042239860-f550ce710b93?w=600'
-  }
+const categories = [
+  'Все',
+  'Бургеры',
+  'Пицца',
+  'Закуски',
+  'Напитки',
+  'Десерты'
 ];
 
-const categories = ['Все', 'Основные блюда', 'Закуски', 'Напитки'];
-
 export default function Home() {
+  const [products, setProducts] = useState([]);
   const [category, setCategory] = useState('Все');
   const [cart, setCart] = useState([]);
   const [table, setTable] = useState('1');
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    async function loadProducts() {
+      const { data, error } = await supabase
+        .from('products')
+        .select('id, name, price, image_url, category_id')
+        .eq('is_available', true)
+        .order('id');
+
+      if (error) {
+        setError('Не удалось загрузить меню: ' + error.message);
+      } else {
+        setProducts(data.map(p => ({
+          ...p,
+          price: Number(p.price)
+        })));
+      }
+
+      setLoading(false);
+    }
+
+    loadProducts();
+  }, []);
 
   const filtered = category === 'Все'
     ? products
-    : products.filter(p => p.category === category);
+    : products.filter(p => {
+        const categoryNames = {
+          'Бургеры': 1,
+          'Пицца': 2,
+          'Закуски': 3,
+          'Напитки': 4,
+          'Десерты': 5
+        };
+
+        return p.category_id === categoryNames[category];
+      });
 
   const addToCart = (product) => {
     setCart(prev => {
       const found = prev.find(p => p.id === product.id);
+
       if (found) {
         return prev.map(p =>
           p.id === product.id
@@ -69,12 +69,35 @@ export default function Home() {
             : p
         );
       }
+
       return [...prev, { ...product, quantity: 1 }];
     });
   };
 
+  const changeQuantity = (id, amount) => {
+    setCart(prev =>
+      prev
+        .map(p =>
+          p.id === id
+            ? { ...p, quantity: p.quantity + amount }
+            : p
+        )
+        .filter(p => p.quantity > 0)
+    );
+  };
+
+  const removeFromCart = (id) => {
+    setCart(prev => prev.filter(p => p.id !== id));
+  };
+
   const total = cart.reduce(
-    (sum, p) => sum + p.price * p.quantity, 0
+    (sum, p) => sum + p.price * p.quantity,
+    0
+  );
+
+  const cartCount = cart.reduce(
+    (sum, p) => sum + p.quantity,
+    0
   );
 
   return (
@@ -84,7 +107,7 @@ export default function Home() {
           <div className="logo">🍽️ RESTAURANT</div>
           <div className="subtitle">Добро пожаловать!</div>
         </div>
-        <div>🛒 {cart.reduce((s, p) => s + p.quantity, 0)}</div>
+        <div>🛒 {cartCount}</div>
       </header>
 
       <section style={{ marginTop: 25 }}>
@@ -124,21 +147,32 @@ export default function Home() {
       </nav>
 
       <section className="menu-grid">
-        {filtered.map(product => (
-          <article className="product" key={product.id}>
-            <img src={product.image} alt={product.name} />
-            <div className="product-info">
-              <h3>{product.name}</h3>
-              <div className="price">{product.price} ₴</div>
-              <button
-                className="add-button"
-                onClick={() => addToCart(product)}
-              >
-                + Добавить
-              </button>
-            </div>
-          </article>
-        ))}
+        {loading ? (
+          <p>Загружаем меню...</p>
+        ) : error ? (
+          <p>{error}</p>
+        ) : filtered.length === 0 ? (
+          <p>В этой категории пока нет блюд.</p>
+        ) : (
+          filtered.map(product => (
+            <article className="product" key={product.id}>
+              <img
+                src={product.image_url}
+                alt={product.name}
+              />
+              <div className="product-info">
+                <h3>{product.name}</h3>
+                <div className="price">{product.price} ₴</div>
+                <button
+                  className="add-button"
+                  onClick={() => addToCart(product)}
+                >
+                  + Добавить
+                </button>
+              </div>
+            </article>
+          ))
+        )}
       </section>
 
       <section style={{
@@ -153,14 +187,38 @@ export default function Home() {
           <p className="subtitle">Корзина пока пустая</p>
         ) : (
           cart.map(p => (
-            <div key={p.id} style={{
-              display: 'flex',
-              justifyContent: 'space-between',
-              padding: '10px 0',
-              borderBottom: '1px solid #444'
-            }}>
-              <span>{p.name} × {p.quantity}</span>
-              <b>{p.price * p.quantity} ₴</b>
+            <div
+              key={p.id}
+              style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                gap: 10,
+                padding: '12px 0',
+                borderBottom: '1px solid #444'
+              }}
+            >
+              <div>
+                <b>{p.name}</b>
+                <div>{p.price * p.quantity} ₴</div>
+              </div>
+
+              <div style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: 10
+              }}>
+                <button onClick={() => changeQuantity(p.id, -1)}>
+                  −
+                </button>
+                <b>{p.quantity}</b>
+                <button onClick={() => changeQuantity(p.id, 1)}>
+                  +
+                </button>
+                <button onClick={() => removeFromCart(p.id)}>
+                  🗑️
+                </button>
+              </div>
             </div>
           ))
         )}
@@ -169,9 +227,9 @@ export default function Home() {
 
         <button
           className="add-button"
-          disabled={cart.length === 0 || !table}
+          disabled={cart.length === 0 || !table || Number(table) < 1}
           onClick={() => alert(
-            `Заказ для столика №${table}. Сумма: ${total} ₴. Следующим этапом подключим отправку заказа на сервер.`
+            'Корзина работает! Следующим этапом подключим настоящее оформление заказа.'
           )}
         >
           Оформить заказ
