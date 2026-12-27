@@ -1,7 +1,7 @@
 
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { supabase } from '../../lib/supabase';
 
 const emptyProduct = {
@@ -38,6 +38,10 @@ export default function AdminPage() {
   const [message, setMessage] = useState('');
   const [saving, setSaving] = useState(false);
   const [activeTab, setActiveTab] = useState('orders');
+  const [soundEnabled, setSoundEnabled] = useState(false);
+
+  const knownOrderIds = useRef(null);
+  const audioContext = useRef(null);
 
   useEffect(() => {
     checkAdmin();
@@ -52,6 +56,60 @@ export default function AdminPage() {
 
     return () => clearInterval(timer);
   }, [isAdmin]);
+
+  function enableSound() {
+    try {
+      const AudioContextClass =
+        window.AudioContext || window.webkitAudioContext;
+
+      if (!AudioContextClass) {
+        setMessage('Ваш браузер не підтримує звукові сповіщення.');
+        return;
+      }
+
+      if (!audioContext.current) {
+        audioContext.current = new AudioContextClass();
+      }
+
+      audioContext.current.resume();
+      setSoundEnabled(true);
+      setMessage('Звукові сповіщення увімкнено!');
+    } catch (error) {
+      setMessage('Не вдалося увімкнути звук.');
+    }
+  }
+
+  function playNotification() {
+    if (!soundEnabled || !audioContext.current) return;
+
+    try {
+      const context = audioContext.current;
+
+      if (context.state === 'suspended') {
+        context.resume();
+      }
+
+      const oscillator = context.createOscillator();
+      const gain = context.createGain();
+
+      oscillator.connect(gain);
+      gain.connect(context.destination);
+
+      oscillator.type = 'sine';
+      oscillator.frequency.setValueAtTime(880, context.currentTime);
+      oscillator.frequency.setValueAtTime(1100, context.currentTime + 0.18);
+
+      gain.gain.setValueAtTime(0.001, context.currentTime);
+      gain.gain.linearRampToValueAtTime(0.25, context.currentTime + 0.03);
+      gain.gain.setValueAtTime(0.25, context.currentTime + 0.25);
+      gain.gain.exponentialRampToValueAtTime(0.001, context.currentTime + 0.5);
+
+      oscillator.start(context.currentTime);
+      oscillator.stop(context.currentTime + 0.5);
+    } catch (error) {
+      console.error('Помилка звуку:', error);
+    }
+  }
 
   async function checkAdmin() {
     const { data: sessionData } = await supabase.auth.getSession();
@@ -110,6 +168,8 @@ export default function AdminPage() {
     setIsAdmin(false);
     setProducts([]);
     setOrders([]);
+    knownOrderIds.current = null;
+    setSoundEnabled(false);
   }
 
   async function loadProducts() {
@@ -149,7 +209,25 @@ export default function AdminPage() {
       return;
     }
 
-    setOrders(data || []);
+    const newOrders = data || [];
+    const currentIds = new Set(newOrders.map((order) => order.id));
+
+    if (knownOrderIds.current === null) {
+      knownOrderIds.current = currentIds;
+    } else {
+      const hasNewOrder = newOrders.some(
+        (order) => !knownOrderIds.current.has(order.id)
+      );
+
+      if (hasNewOrder) {
+        playNotification();
+        setMessage('🔔 Надійшло нове замовлення!');
+      }
+
+      knownOrderIds.current = currentIds;
+    }
+
+    setOrders(newOrders);
   }
 
   async function changeOrderStatus(orderId, status) {
@@ -325,6 +403,21 @@ export default function AdminPage() {
             Вийти
           </button>
         </header>
+
+        <div style={panelStyle}>
+          <strong>Звукові сповіщення</strong>
+          <p>
+            {soundEnabled
+              ? 'Звук увімкнено'
+              : 'Увімкніть звук, щоб чути нові замовлення.'}
+          </p>
+          <button
+            onClick={enableSound}
+            style={soundEnabled ? secondaryButton : buttonStyle}
+          >
+            {soundEnabled ? 'Звук увімкнено ✓' : 'Увімкнути звук 🔔'}
+          </button>
+        </div>
 
         <nav style={tabsStyle}>
           <button
@@ -717,3 +810,4 @@ const productActionsStyle = {
   flexDirection: 'column',
   gap: 8,
 };
+
