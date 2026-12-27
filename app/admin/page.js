@@ -38,7 +38,11 @@ export default function AdminPage() {
   const [message, setMessage] = useState('');
   const [saving, setSaving] = useState(false);
   const [activeTab, setActiveTab] = useState('orders');
-  const [soundEnabled, setSoundEnabled] = useState(false);
+
+  const [soundEnabled, setSoundEnabled] = useState(() => {
+    if (typeof window === 'undefined') return false;
+    return localStorage.getItem('smokytod_sound') === 'on';
+  });
 
   const knownOrderIds = useRef(null);
   const audioContext = useRef(null);
@@ -57,59 +61,123 @@ export default function AdminPage() {
     return () => clearInterval(timer);
   }, [isAdmin]);
 
-  function enableSound() {
-    try {
-      const AudioContextClass =
-        window.AudioContext || window.webkitAudioContext;
+  function getAudioContext() {
+    const AudioContextClass =
+      window.AudioContext || window.webkitAudioContext;
 
-      if (!AudioContextClass) {
+    if (!AudioContextClass) return null;
+
+    if (!audioContext.current) {
+      audioContext.current = new AudioContextClass();
+    }
+
+    return audioContext.current;
+  }
+
+  function playNotification() {
+    if (!soundEnabled) return;
+
+    try {
+      const context = getAudioContext();
+      if (!context || context.state !== 'running') return;
+
+      const playTone = (frequency, startTime) => {
+        const oscillator = context.createOscillator();
+        const gain = context.createGain();
+
+        oscillator.connect(gain);
+        gain.connect(context.destination);
+
+        oscillator.type = 'sine';
+        oscillator.frequency.value = frequency;
+
+        gain.gain.setValueAtTime(0.001, startTime);
+        gain.gain.linearRampToValueAtTime(0.3, startTime + 0.03);
+        gain.gain.setValueAtTime(0.3, startTime + 0.18);
+        gain.gain.exponentialRampToValueAtTime(
+          0.001,
+          startTime + 0.4
+        );
+
+        oscillator.start(startTime);
+        oscillator.stop(startTime + 0.4);
+      };
+
+      playTone(880, context.currentTime);
+      playTone(1100, context.currentTime + 0.45);
+    } catch (error) {
+      console.error('Помилка звуку:', error);
+    }
+  }
+
+  async function enableSound() {
+    try {
+      const context = getAudioContext();
+
+      if (!context) {
         setMessage('Ваш браузер не підтримує звукові сповіщення.');
         return;
       }
 
-      if (!audioContext.current) {
-        audioContext.current = new AudioContextClass();
+      await context.resume();
+
+      if (context.state !== 'running') {
+        setMessage('Не вдалося активувати звук. Спробуйте ще раз.');
+        return;
       }
 
-      audioContext.current.resume();
+      localStorage.setItem('smokytod_sound', 'on');
       setSoundEnabled(true);
-      setMessage('Звукові сповіщення увімкнено!');
-    } catch (error) {
-      setMessage('Не вдалося увімкнути звук.');
-    }
-  }
 
-  function playNotification() {
-    if (!soundEnabled || !audioContext.current) return;
-
-    try {
-      const context = audioContext.current;
-
-      if (context.state === 'suspended') {
-        context.resume();
-      }
-
+      // Тестовий сигнал
       const oscillator = context.createOscillator();
       const gain = context.createGain();
 
       oscillator.connect(gain);
       gain.connect(context.destination);
 
-      oscillator.type = 'sine';
-      oscillator.frequency.setValueAtTime(880, context.currentTime);
-      oscillator.frequency.setValueAtTime(1100, context.currentTime + 0.18);
+      oscillator.frequency.value = 880;
+      gain.gain.setValueAtTime(0.2, context.currentTime);
+      gain.gain.exponentialRampToValueAtTime(
+        0.001,
+        context.currentTime + 0.3
+      );
 
-      gain.gain.setValueAtTime(0.001, context.currentTime);
-      gain.gain.linearRampToValueAtTime(0.25, context.currentTime + 0.03);
-      gain.gain.setValueAtTime(0.25, context.currentTime + 0.25);
-      gain.gain.exponentialRampToValueAtTime(0.001, context.currentTime + 0.5);
+      oscillator.start();
+      oscillator.stop(context.currentTime + 0.3);
 
-      oscillator.start(context.currentTime);
-      oscillator.stop(context.currentTime + 0.5);
+      setMessage('🔔 Звукові сповіщення увімкнено!');
     } catch (error) {
-      console.error('Помилка звуку:', error);
+      setMessage('Не вдалося увімкнути звук.');
     }
   }
+
+  function disableSound() {
+    localStorage.setItem('smokytod_sound', 'off');
+    setSoundEnabled(false);
+    setMessage('Звукові сповіщення вимкнено.');
+  }
+
+  useEffect(() => {
+    if (!soundEnabled) return;
+
+    function unlockSound() {
+      try {
+        const context = getAudioContext();
+        if (context?.state === 'suspended') {
+          context.resume();
+        }
+      } catch (error) {
+        console.error(error);
+      }
+    }
+
+    window.addEventListener('pointerdown', unlockSound);
+
+    return () => {
+      window.removeEventListener('pointerdown', unlockSound);
+    };
+  }, [soundEnabled]);
 
   async function checkAdmin() {
     const { data: sessionData } = await supabase.auth.getSession();
@@ -169,7 +237,6 @@ export default function AdminPage() {
     setProducts([]);
     setOrders([]);
     knownOrderIds.current = null;
-    setSoundEnabled(false);
   }
 
   async function loadProducts() {
@@ -404,20 +471,29 @@ export default function AdminPage() {
           </button>
         </header>
 
-        <div style={panelStyle}>
-          <strong>Звукові сповіщення</strong>
+        <section style={panelStyle}>
+          <h2>Звукові сповіщення 🔔</h2>
           <p>
             {soundEnabled
-              ? 'Звук увімкнено'
-              : 'Увімкніть звук, щоб чути нові замовлення.'}
+              ? 'Звук увімкнено. Налаштування збережено.'
+              : 'Звук вимкнено.'}
           </p>
-          <button
-            onClick={enableSound}
-            style={soundEnabled ? secondaryButton : buttonStyle}
-          >
-            {soundEnabled ? 'Звук увімкнено ✓' : 'Увімкнути звук 🔔'}
-          </button>
-        </div>
+
+          {soundEnabled ? (
+            <button onClick={disableSound} style={secondaryButton}>
+              Вимкнути звук
+            </button>
+          ) : (
+            <button onClick={enableSound} style={buttonStyle}>
+              Увімкнути звук 🔔
+            </button>
+          )}
+
+          <small style={{ display: 'block', marginTop: 12 }}>
+            Після перезавантаження браузер може вимагати першого натискання
+            на сторінку для активації звуку.
+          </small>
+        </section>
 
         <nav style={tabsStyle}>
           <button
@@ -810,4 +886,3 @@ const productActionsStyle = {
   flexDirection: 'column',
   gap: 8,
 };
-
