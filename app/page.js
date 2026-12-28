@@ -13,6 +13,26 @@ const categories = [
   'Десерти'
 ];
 
+const limeButton = {
+  background: '#B7F000',
+  color: '#111111',
+  border: '1px solid #B7F000',
+  borderRadius: 10,
+  padding: '11px 16px',
+  fontWeight: 800,
+  cursor: 'pointer'
+};
+
+const categoryButton = (active) => ({
+  background: active ? '#B7F000' : '#202020',
+  color: active ? '#111111' : '#B7F000',
+  border: '1px solid #B7F000',
+  borderRadius: 20,
+  padding: '10px 17px',
+  fontWeight: 700,
+  cursor: 'pointer'
+});
+
 export default function Home() {
   const [products, setProducts] = useState([]);
   const [category, setCategory] = useState('Усі');
@@ -184,7 +204,7 @@ export default function Home() {
             width: 100,
             background: '#222',
             color: 'white',
-            border: '1px solid #555',
+            border: '1px solid #B7F000',
             borderRadius: 8
           }}
         />
@@ -195,6 +215,7 @@ export default function Home() {
           <button
             key={c}
             className={`category ${category === c ? 'active' : ''}`}
+            style={categoryButton(category === c)}
             onClick={() => setCategory(c)}
           >
             {c}
@@ -218,6 +239,7 @@ export default function Home() {
                 <div className="price">{product.price} ₴</div>
                 <button
                   className="add-button"
+                  style={limeButton}
                   onClick={() => addToCart(product)}
                 >
                   + Додати
@@ -261,14 +283,23 @@ export default function Home() {
                 alignItems: 'center',
                 gap: 10
               }}>
-                <button onClick={() => changeQuantity(p.id, -1)}>
+                <button
+                  style={limeButton}
+                  onClick={() => changeQuantity(p.id, -1)}
+                >
                   −
                 </button>
                 <b>{p.quantity}</b>
-                <button onClick={() => changeQuantity(p.id, 1)}>
+                <button
+                  style={limeButton}
+                  onClick={() => changeQuantity(p.id, 1)}
+                >
                   +
                 </button>
-                <button onClick={() => removeFromCart(p.id)}>
+                <button
+                  style={limeButton}
+                  onClick={() => removeFromCart(p.id)}
+                >
                   🗑️
                 </button>
               </div>
@@ -290,6 +321,11 @@ export default function Home() {
 
         <button
           className="add-button"
+          style={{
+            ...limeButton,
+            opacity: cart.length === 0 || submitting ? 0.5 : 1,
+            cursor: cart.length === 0 || submitting ? 'not-allowed' : 'pointer'
+          }}
           disabled={
             cart.length === 0 ||
             !table ||
