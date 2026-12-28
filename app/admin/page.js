@@ -13,14 +13,6 @@ const emptyProduct = {
   is_available: true,
 };
 
-const categories = [
-  { id: 1, name: 'Бургери' },
-  { id: 2, name: 'Піца' },
-  { id: 3, name: 'Закуски' },
-  { id: 4, name: 'Напої' },
-  { id: 5, name: 'Десерти' },
-];
-
 const statusLabels = {
   new: 'Нове замовлення',
   preparing: 'Готується',
@@ -32,12 +24,16 @@ export default function AdminPage() {
   const [isAdmin, setIsAdmin] = useState(false);
   const [products, setProducts] = useState([]);
   const [orders, setOrders] = useState([]);
+  const [categories, setCategories] = useState([]);
   const [product, setProduct] = useState(emptyProduct);
   const [editingId, setEditingId] = useState(null);
   const [photo, setPhoto] = useState(null);
   const [message, setMessage] = useState('');
   const [saving, setSaving] = useState(false);
   const [activeTab, setActiveTab] = useState('orders');
+
+  const [categoryName, setCategoryName] = useState('');
+  const [editingCategoryId, setEditingCategoryId] = useState(null);
 
   const [soundEnabled, setSoundEnabled] = useState(() => {
     if (typeof window === 'undefined') return false;
@@ -129,7 +125,6 @@ export default function AdminPage() {
       localStorage.setItem('smokytod_sound', 'on');
       setSoundEnabled(true);
 
-      // Тестовий сигнал
       const oscillator = context.createOscillator();
       const gain = context.createGain();
 
@@ -191,7 +186,11 @@ export default function AdminPage() {
 
     if (!error && data === true) {
       setIsAdmin(true);
-      await Promise.all([loadProducts(), loadOrders()]);
+      await Promise.all([
+        loadProducts(),
+        loadOrders(),
+        loadCategories(),
+      ]);
     } else {
       await supabase.auth.signOut();
     }
@@ -227,7 +226,11 @@ export default function AdminPage() {
     }
 
     setIsAdmin(true);
-    await Promise.all([loadProducts(), loadOrders()]);
+    await Promise.all([
+      loadProducts(),
+      loadOrders(),
+      loadCategories(),
+    ]);
     setSaving(false);
   }
 
@@ -236,6 +239,7 @@ export default function AdminPage() {
     setIsAdmin(false);
     setProducts([]);
     setOrders([]);
+    setCategories([]);
     knownOrderIds.current = null;
   }
 
@@ -251,6 +255,20 @@ export default function AdminPage() {
     }
 
     setProducts(data || []);
+  }
+
+  async function loadCategories() {
+    const { data, error } = await supabase
+      .from('categories')
+      .select('id, name')
+      .order('id', { ascending: true });
+
+    if (error) {
+      setMessage('Не вдалося завантажити категорії: ' + error.message);
+      return;
+    }
+
+    setCategories(data || []);
   }
 
   async function loadOrders() {
@@ -421,6 +439,116 @@ export default function AdminPage() {
     setMessage('Статус страви змінено.');
   }
 
+  async function saveCategory(e) {
+    e.preventDefault();
+
+    const name = categoryName.trim();
+
+    if (!name) {
+      setMessage('Введіть назву категорії.');
+      return;
+    }
+
+    setSaving(true);
+    setMessage('');
+
+    try {
+      const duplicate = categories.some(
+        (category) =>
+          category.name.toLocaleLowerCase() === name.toLocaleLowerCase() &&
+          category.id !== editingCategoryId
+      );
+
+      if (duplicate) {
+        throw new Error('Категорія з такою назвою вже існує.');
+      }
+
+      let result;
+
+      if (editingCategoryId) {
+        result = await supabase
+          .from('categories')
+          .update({ name })
+          .eq('id', editingCategoryId);
+      } else {
+        result = await supabase
+          .from('categories')
+          .insert({ name });
+      }
+
+      if (result.error) throw result.error;
+
+      setCategoryName('');
+      setEditingCategoryId(null);
+
+      await loadCategories();
+
+      setMessage(
+        editingCategoryId
+          ? 'Категорію перейменовано!'
+          : 'Нову категорію додано!'
+      );
+    } catch (error) {
+      setMessage('Помилка: ' + error.message);
+    }
+
+    setSaving(false);
+  }
+
+  function startEditCategory(category) {
+    setEditingCategoryId(category.id);
+    setCategoryName(category.name);
+    setMessage('');
+  }
+
+  function cancelEditCategory() {
+    setEditingCategoryId(null);
+    setCategoryName('');
+  }
+
+  async function deleteCategory(category) {
+    const { data: usedProducts, error: checkError } = await supabase
+      .from('products')
+      .select('id')
+      .eq('category_id', category.id)
+      .limit(1);
+
+    if (checkError) {
+      setMessage('Не вдалося перевірити страви: ' + checkError.message);
+      return;
+    }
+
+    if (usedProducts && usedProducts.length > 0) {
+      setMessage(
+        `Категорію «${category.name}» не можна видалити: спочатку перенесіть або видаліть страви з неї.`
+      );
+      return;
+    }
+
+    const confirmed = window.confirm(
+      `Видалити категорію «${category.name}»?`
+    );
+
+    if (!confirmed) return;
+
+    setSaving(true);
+    setMessage('');
+
+    const { error } = await supabase
+      .from('categories')
+      .delete()
+      .eq('id', category.id);
+
+    if (error) {
+      setMessage('Помилка видалення: ' + error.message);
+    } else {
+      await loadCategories();
+      setMessage('Категорію видалено.');
+    }
+
+    setSaving(false);
+  }
+
   if (loading) {
     return <main style={pageStyle}>Завантаження...</main>;
   }
@@ -511,6 +639,16 @@ export default function AdminPage() {
             style={activeTab === 'products' ? activeTabStyle : tabStyle}
           >
             Меню ({products.length})
+          </button>
+
+          <button
+            onClick={() => {
+              setActiveTab('categories');
+              loadCategories();
+            }}
+            style={activeTab === 'categories' ? activeTabStyle : tabStyle}
+          >
+            Категорії ({categories.length})
           </button>
         </nav>
 
@@ -731,6 +869,79 @@ export default function AdminPage() {
             </section>
           </>
         )}
+
+        {activeTab === 'categories' && (
+          <>
+            <form onSubmit={saveCategory} style={panelStyle}>
+              <h2>
+                {editingCategoryId
+                  ? 'Перейменувати категорію'
+                  : 'Додати категорію'}
+              </h2>
+
+              <label>Назва категорії</label>
+              <input
+                value={categoryName}
+                onChange={(e) => setCategoryName(e.target.value)}
+                placeholder="Наприклад, Сніданки"
+                required
+                style={inputStyle}
+              />
+
+              <button disabled={saving} style={buttonStyle}>
+                {saving
+                  ? 'Збереження...'
+                  : editingCategoryId
+                    ? 'Зберегти назву'
+                    : 'Додати категорію'}
+              </button>
+
+              {editingCategoryId && (
+                <button
+                  type="button"
+                  onClick={cancelEditCategory}
+                  style={secondaryButton}
+                >
+                  Скасувати
+                </button>
+              )}
+            </form>
+
+            <section style={panelStyle}>
+              <h2>Категорії ({categories.length})</h2>
+
+              {categories.length === 0 ? (
+                <p>Категорій поки немає.</p>
+              ) : (
+                categories.map((category) => (
+                  <div key={category.id} style={productStyle}>
+                    <div style={{ flex: 1 }}>
+                      <strong>{category.name}</strong>
+                    </div>
+
+                    <div style={productActionsStyle}>
+                      <button
+                        onClick={() => startEditCategory(category)}
+                        style={secondaryButton}
+                        disabled={saving}
+                      >
+                        Перейменувати
+                      </button>
+
+                      <button
+                        onClick={() => deleteCategory(category)}
+                        style={deleteButton}
+                        disabled={saving}
+                      >
+                        Видалити
+                      </button>
+                    </div>
+                  </div>
+                ))
+              )}
+            </section>
+          </>
+        )}
       </div>
     </main>
   );
@@ -791,6 +1002,12 @@ const secondaryButton = {
   background: '#333',
   color: '#fff',
   cursor: 'pointer',
+};
+
+const deleteButton = {
+  ...secondaryButton,
+  border: '1px solid #a44',
+  color: '#ff9999',
 };
 
 const previewStyle = {
