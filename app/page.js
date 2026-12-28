@@ -4,15 +4,6 @@
 import { useEffect, useState } from 'react';
 import { supabase } from '../lib/supabase';
 
-const categories = [
-  'Усі',
-  'Бургери',
-  'Піца',
-  'Закуски',
-  'Напої',
-  'Десерти'
-];
-
 const limeButton = {
   background: '#B7F000',
   color: '#111111',
@@ -35,7 +26,8 @@ const categoryButton = (active) => ({
 
 export default function Home() {
   const [products, setProducts] = useState([]);
-  const [category, setCategory] = useState('Усі');
+  const [categories, setCategories] = useState([]);
+  const [category, setCategory] = useState('all');
   const [cart, setCart] = useState([]);
   const [table, setTable] = useState('1');
   const [loading, setLoading] = useState(true);
@@ -51,17 +43,39 @@ export default function Home() {
   const [reviewError, setReviewError] = useState('');
 
   useEffect(() => {
-    async function loadProducts() {
-      const { data, error } = await supabase
-        .from('products')
-        .select('id, name, price, image_url, category_id')
-        .eq('is_available', true)
-        .order('id');
+    async function loadMenu() {
+      setLoading(true);
+      setError('');
 
-      if (error) {
-        setError('Не вдалося завантажити меню: ' + error.message);
+      const [
+        { data: categoryData, error: categoryError },
+        { data: productData, error: productError }
+      ] = await Promise.all([
+        supabase
+          .from('categories')
+          .select('id, name')
+          .order('id'),
+        supabase
+          .from('products')
+          .select('id, name, price, image_url, category_id')
+          .eq('is_available', true)
+          .order('id')
+      ]);
+
+      if (categoryError) {
+        setError('Не вдалося завантажити категорії: ' + categoryError.message);
       } else {
-        setProducts(data.map(p => ({
+        setCategories(categoryData || []);
+      }
+
+      if (productError) {
+        setError(prev => (
+          prev
+            ? prev + ' Не вдалося завантажити меню: ' + productError.message
+            : 'Не вдалося завантажити меню: ' + productError.message
+        ));
+      } else {
+        setProducts((productData || []).map(p => ({
           ...p,
           price: Number(p.price)
         })));
@@ -70,22 +84,12 @@ export default function Home() {
       setLoading(false);
     }
 
-    loadProducts();
+    loadMenu();
   }, []);
 
-  const filtered = category === 'Усі'
+  const filtered = category === 'all'
     ? products
-    : products.filter(p => {
-        const categoryNames = {
-          'Бургери': 1,
-          'Піца': 2,
-          'Закуски': 3,
-          'Напої': 4,
-          'Десерти': 5
-        };
-
-        return Number(p.category_id) === categoryNames[category];
-      });
+    : products.filter(p => Number(p.category_id) === Number(category));
 
   const addToCart = (product) => {
     setError('');
@@ -273,16 +277,36 @@ export default function Home() {
       </section>
 
       <nav className="categories">
-        {categories.map(c => (
-          <button
-            key={c}
-            className={`category ${category === c ? 'active' : ''}`}
-            style={categoryButton(category === c)}
-            onClick={() => setCategory(c)}
-          >
-            {c}
-          </button>
-        ))}
+        <button
+          key="all"
+          className={`category ${category === 'all' ? 'active' : ''}`}
+          style={categoryButton(category === 'all')}
+          onClick={() => setCategory('all')}
+        >
+          Усі
+        </button>
+
+        {categories.map(c => {
+          const categoryNameTranslations = {
+            'Бургеры': 'Бургери',
+            'Пицца': 'Піца',
+            'Напитки': 'Напої',
+            'Десерты': 'Десерти'
+          };
+
+          const displayName = categoryNameTranslations[c.name] || c.name;
+
+          return (
+            <button
+              key={c.id}
+              className={`category ${String(category) === String(c.id) ? 'active' : ''}`}
+              style={categoryButton(String(category) === String(c.id))}
+              onClick={() => setCategory(String(c.id))}
+            >
+              {displayName}
+            </button>
+          );
+        })}
       </nav>
 
       <section className="menu-grid">
