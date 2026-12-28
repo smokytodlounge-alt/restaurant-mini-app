@@ -439,6 +439,39 @@ export default function AdminPage() {
     setMessage('Статус страви змінено.');
   }
 
+  async function deleteProduct(item) {
+    const confirmed = window.confirm(
+      `Ви справді хочете видалити страву «${item.name}»? Цю дію не можна скасувати.`
+    );
+
+    if (!confirmed) return;
+
+    setSaving(true);
+    setMessage('');
+
+    try {
+      const { error } = await supabase
+        .from('products')
+        .delete()
+        .eq('id', item.id);
+
+      if (error) throw error;
+
+      if (editingId === item.id) resetForm();
+
+      await loadProducts();
+      setMessage(`Страву «${item.name}» видалено.`);
+    } catch (error) {
+      setMessage(
+        'Не вдалося видалити страву: ' +
+          error.message +
+          ' Якщо страва є у старих замовленнях, база може забороняти її видалення.'
+      );
+    } finally {
+      setSaving(false);
+    }
+  }
+
   async function saveCategory(e) {
     e.preventDefault();
 
@@ -478,13 +511,15 @@ export default function AdminPage() {
 
       if (result.error) throw result.error;
 
+      const wasEditing = Boolean(editingCategoryId);
+
       setCategoryName('');
       setEditingCategoryId(null);
 
       await loadCategories();
 
       setMessage(
-        editingCategoryId
+        wasEditing
           ? 'Категорію перейменовано!'
           : 'Нову категорію додано!'
       );
@@ -862,6 +897,14 @@ export default function AdminPage() {
                       style={secondaryButton}
                     >
                       {item.is_available ? 'Приховати' : 'Показати'}
+                    </button>
+
+                    <button
+                      onClick={() => deleteProduct(item)}
+                      style={deleteButton}
+                      disabled={saving}
+                    >
+                      Видалити
                     </button>
                   </div>
                 </div>
