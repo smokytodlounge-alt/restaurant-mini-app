@@ -43,6 +43,13 @@ export default function Home() {
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
 
+  const [reviewName, setReviewName] = useState('');
+  const [reviewRating, setReviewRating] = useState(5);
+  const [reviewComment, setReviewComment] = useState('');
+  const [reviewSubmitting, setReviewSubmitting] = useState(false);
+  const [reviewMessage, setReviewMessage] = useState('');
+  const [reviewError, setReviewError] = useState('');
+
   useEffect(() => {
     async function loadProducts() {
       const { data, error } = await supabase
@@ -173,6 +180,61 @@ export default function Home() {
       setError('Не вдалося оформити замовлення: ' + err.message);
     } finally {
       setSubmitting(false);
+    }
+  }
+
+  async function submitReview() {
+    const cleanComment = reviewComment.trim();
+
+    if (cleanComment.length < 3 || cleanComment.length > 1000) {
+      setReviewError('Відгук має містити від 3 до 1000 символів.');
+      return;
+    }
+
+    setReviewSubmitting(true);
+    setReviewError('');
+    setReviewMessage('');
+
+    try {
+      const { data: reviewId, error } = await supabase.rpc(
+        'submit_review',
+        {
+          p_name: reviewName.trim() || null,
+          p_rating: reviewRating,
+          p_comment: cleanComment
+        }
+      );
+
+      if (error) throw error;
+
+      setReviewName('');
+      setReviewComment('');
+      setReviewRating(5);
+
+      const { error: telegramError } =
+        await supabase.functions.invoke('smart-handler-', {
+          body: { review_id: reviewId }
+        });
+
+      if (telegramError) {
+        console.error('Review Telegram error:', telegramError);
+
+        setReviewMessage(
+          'Дякуємо! Ваш відгук збережено, але сповіщення в Telegram не надіслано.'
+        );
+      } else {
+        setReviewMessage(
+          'Дякуємо! Ваш відгук успішно надіслано ❤️'
+        );
+      }
+
+    } catch (err) {
+      console.error('Review error:', err);
+      setReviewError(
+        'Не вдалося надіслати відгук. Спробуйте ще раз.'
+      );
+    } finally {
+      setReviewSubmitting(false);
     }
   }
 
@@ -335,6 +397,128 @@ export default function Home() {
           onClick={submitOrder}
         >
           {submitting ? 'Оформлюємо...' : 'Оформити замовлення'}
+        </button>
+      </section>
+
+      {/* Форма відгуків */}
+      <section style={{
+        marginTop: 30,
+        marginBottom: 30,
+        padding: 22,
+        background: '#202020',
+        border: '1px solid #383838',
+        borderRadius: 15
+      }}>
+        <h2 style={{ marginTop: 0 }}>Залишити відгук</h2>
+        <p className="subtitle">
+          Нам важлива ваша думка ❤️
+        </p>
+
+        <div style={{ marginBottom: 18 }}>
+          <label>Ваша оцінка:</label>
+
+          <div style={{
+            display: 'flex',
+            gap: 8,
+            marginTop: 10
+          }}>
+            {[1, 2, 3, 4, 5].map(star => (
+              <button
+                key={star}
+                type="button"
+                aria-label={`Оцінка ${star}`}
+                onClick={() => setReviewRating(star)}
+                style={{
+                  background: 'transparent',
+                  border: 'none',
+                  padding: 2,
+                  fontSize: 32,
+                  cursor: 'pointer',
+                  color: star <= reviewRating ? '#B7F000' : '#666'
+                }}
+              >
+                ★
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <label htmlFor="reviewName">
+          Ваше ім'я (необов'язково):
+        </label>
+        <input
+          id="reviewName"
+          type="text"
+          maxLength={100}
+          value={reviewName}
+          onChange={e => setReviewName(e.target.value)}
+          placeholder="Як до вас звертатися?"
+          style={{
+            display: 'block',
+            width: '100%',
+            boxSizing: 'border-box',
+            padding: 13,
+            marginTop: 8,
+            marginBottom: 18,
+            background: '#111',
+            color: 'white',
+            border: '1px solid #555',
+            borderRadius: 8
+          }}
+        />
+
+        <label htmlFor="reviewComment">Ваш відгук:</label>
+        <textarea
+          id="reviewComment"
+          value={reviewComment}
+          onChange={e => setReviewComment(e.target.value)}
+          placeholder="Поділіться враженнями про наш заклад..."
+          minLength={3}
+          maxLength={1000}
+          rows={5}
+          style={{
+            display: 'block',
+            width: '100%',
+            boxSizing: 'border-box',
+            padding: 13,
+            marginTop: 8,
+            marginBottom: 18,
+            background: '#111',
+            color: 'white',
+            border: '1px solid #555',
+            borderRadius: 8,
+            resize: 'vertical',
+            fontFamily: 'inherit'
+          }}
+        />
+
+        {reviewError && (
+          <p style={{ color: '#ff7777' }}>{reviewError}</p>
+        )}
+
+        {reviewMessage && (
+          <p style={{
+            color: '#7ee69a',
+            overflowWrap: 'anywhere'
+          }}>
+            {reviewMessage}
+          </p>
+        )}
+
+        <button
+          type="button"
+          style={{
+            ...limeButton,
+            width: '100%',
+            opacity: reviewSubmitting ? 0.5 : 1,
+            cursor: reviewSubmitting ? 'not-allowed' : 'pointer'
+          }}
+          disabled={reviewSubmitting}
+          onClick={submitReview}
+        >
+          {reviewSubmitting
+            ? 'НАДСИЛАЄМО...'
+            : 'НАДІСЛАТИ ВІДГУК'}
         </button>
       </section>
     </main>
